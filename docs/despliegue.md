@@ -7,7 +7,7 @@ Todos los servicios usan planes gratuitos que no piden tarjeta de crédito.
 | Pieza | Servicio | Dirección |
 |---|---|---|
 | Aplicación web | Render, sitio estático | https://piedrazul-web.onrender.com |
-| API | Render, servicio web con Docker (Virginia) | https://piedrazul-api.onrender.com |
+| API | Render, servicio web con Docker (Virginia) |   |
 | Base de datos | Neon, PostgreSQL (AWS us-east-1) | Solo accesible por el backend |
 | Keycloak | Cloud-IAM, plan Freemium | https://lemur-0.cloud-iam.com/auth (realm `piedrazul`) |
 
