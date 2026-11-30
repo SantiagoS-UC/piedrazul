@@ -28,7 +28,9 @@ services:
     ports:
       - "8180:8180"
     volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro
+      # Solo el realm local: piedrazul-realm-cloud.json es una importación parcial para Cloud-IAM
+      # y Keycloak no arranca si intenta importarla como realm.
+      - ./keycloak/piedrazul-realm.json:/opt/keycloak/data/import/piedrazul-realm.json:ro
       - keycloak-data:/opt/keycloak/data
 volumes:
   piedrazul-data:
