@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
+import co.edu.unicauca.piedrazul.appointments.domain.CancellationReason;
+import co.edu.unicauca.piedrazul.configuration.SchedulingSettings;
 import co.edu.unicauca.piedrazul.professionals.ProfessionalCatalog;
 import co.edu.unicauca.piedrazul.shared.domain.AccessForbiddenException;
 import co.edu.unicauca.piedrazul.shared.domain.BusinessRuleViolationException;
@@ -35,32 +37,35 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class CancelAppointmentServiceTest {
 
     private static final UUID PATIENT_ID = UUID.randomUUID();
-    private static final String REASON = "Tengo un viaje de trabajo";
+    private static final String REASON = "Tengo una diligencia familiar";
 
     @Mock
     private AppointmentRepository appointmentRepository;
     @Mock
     private ProfessionalCatalog professionalCatalog;
+    @Mock
+    private SchedulingSettings schedulingSettings;
 
     private CancelAppointmentService service;
 
     @BeforeEach
     void setUp() {
-        service = new CancelAppointmentService(appointmentRepository, professionalCatalog, CLOCK);
+        service = new CancelAppointmentService(appointmentRepository, professionalCatalog, schedulingSettings, CLOCK);
+        lenient().when(schedulingSettings.minHoursBeforeCancelling()).thenReturn(48);
         lenient().when(professionalCatalog.findById(LAURA.id())).thenReturn(Optional.of(LAURA));
     }
 
     @Test
-    @DisplayName("El paciente cancela su cita con dos días de anticipación y queda guardada como cancelada")
+    @DisplayName("El paciente cancela su cita dentro del plazo y queda guardada como cancelada")
     void cancelsOwnAppointment() {
         Appointment appointment = appointmentOn(NEXT_WEDNESDAY, PATIENT_ID);
 
-        PatientHistoryEntry result = service.cancel(new CancelAppointmentCommand(PATIENT_ID, appointment.id(),
-                REASON));
+        PatientHistoryEntry result = service.cancel(command(appointment.id()));
 
         ArgumentCaptor<Appointment> captor = ArgumentCaptor.forClass(Appointment.class);
         verify(appointmentRepository).save(captor.capture());
         assertThat(captor.getValue().isCancelled()).isTrue();
+        assertThat(captor.getValue().cancellation().orElseThrow().category()).isEqualTo(CancellationReason.OTHER);
         assertThat(captor.getValue().cancellation().orElseThrow().reason()).isEqualTo(REASON);
         assertThat(captor.getValue().cancellation().orElseThrow().cancelledAt()).isEqualTo(CLOCK.instant());
         assertThat(result.professional()).contains(LAURA);
@@ -68,13 +73,37 @@ class CancelAppointmentServiceTest {
     }
 
     @Test
-    @DisplayName("No cancela una cita de mañana")
-    void rejectsLessThanTwoDays() {
+    @DisplayName("No cancela una cita de mañana con el plazo por defecto de 48 horas")
+    void rejectsLessThanDeadline() {
         Appointment appointment = appointmentOn(NEXT_TUESDAY, PATIENT_ID);
 
-        assertThatThrownBy(() -> service.cancel(new CancelAppointmentCommand(PATIENT_ID, appointment.id(), REASON)))
-                .isInstanceOf(BusinessRuleViolationException.class);
+        assertThatThrownBy(() -> service.cancel(command(appointment.id())))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("mínimo 48 horas de anticipación");
         verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Usa el plazo vigente: si el administrador lo sube a 72 horas, la misma cita ya no se cancela")
+    void usesCurrentDeadline() {
+        Appointment appointment = appointmentOn(NEXT_WEDNESDAY, PATIENT_ID);
+        when(schedulingSettings.minHoursBeforeCancelling()).thenReturn(72);
+
+        assertThatThrownBy(() -> service.cancel(command(appointment.id())))
+                .isInstanceOf(BusinessRuleViolationException.class)
+                .hasMessageContaining("mínimo 72 horas de anticipación");
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Si el administrador baja el plazo a 24 horas, una cita de mañana sí se cancela")
+    void lowerDeadlineAllowsTomorrow() {
+        Appointment appointment = appointmentOn(NEXT_TUESDAY, PATIENT_ID);
+        when(schedulingSettings.minHoursBeforeCancelling()).thenReturn(24);
+
+        service.cancel(new CancelAppointmentCommand(PATIENT_ID, appointment.id(), CancellationReason.TRAVEL, null));
+
+        verify(appointmentRepository).save(any());
     }
 
     @Test
@@ -82,7 +111,7 @@ class CancelAppointmentServiceTest {
     void rejectsOtherPatient() {
         Appointment appointment = appointmentOn(NEXT_WEDNESDAY, UUID.randomUUID());
 
-        assertThatThrownBy(() -> service.cancel(new CancelAppointmentCommand(PATIENT_ID, appointment.id(), REASON)))
+        assertThatThrownBy(() -> service.cancel(command(appointment.id())))
                 .isInstanceOf(AccessForbiddenException.class)
                 .hasMessage("Solo puedes cancelar tus propias citas.");
         verify(appointmentRepository, never()).save(any());
@@ -94,8 +123,12 @@ class CancelAppointmentServiceTest {
         UUID unknown = UUID.randomUUID();
         when(appointmentRepository.findById(unknown)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.cancel(new CancelAppointmentCommand(PATIENT_ID, unknown, REASON)))
+        assertThatThrownBy(() -> service.cancel(command(unknown)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    private static CancelAppointmentCommand command(UUID appointmentId) {
+        return new CancelAppointmentCommand(PATIENT_ID, appointmentId, CancellationReason.OTHER, REASON);
     }
 
     private Appointment appointmentOn(LocalDate date, UUID patientId) {

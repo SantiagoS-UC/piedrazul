@@ -9,6 +9,13 @@ export interface SchedulingWindow {
   maxWeeks: number;
 }
 
+/** CR-01: horas mínimas de anticipación para que un paciente cancele una cita. */
+export interface CancellationPolicy {
+  hours: number;
+  minHours: number;
+  maxHours: number;
+}
+
 export interface AvailabilityRequest {
   workingDays: WorkingDay[];
   /** HH:mm */
@@ -33,6 +40,14 @@ export class ConfigurationApi {
 
   updateSchedulingWindow(weeks: number): Observable<SchedulingWindow> {
     return this.http.put<SchedulingWindow>('/api/configuration/scheduling-window', { weeks });
+  }
+
+  getCancellationPolicy(): Observable<CancellationPolicy> {
+    return this.http.get<CancellationPolicy>('/api/configuration/cancellation-policy');
+  }
+
+  updateCancellationPolicy(hours: number): Observable<CancellationPolicy> {
+    return this.http.put<CancellationPolicy>('/api/configuration/cancellation-policy', { hours });
   }
 
   /** Emite null si el profesional aún no tiene disponibilidad (respuesta 204). */

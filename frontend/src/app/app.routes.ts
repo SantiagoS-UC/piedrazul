@@ -101,6 +101,14 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/admin/availability-page/availability-page').then((m) => m.AvailabilityPage),
           },
+          {
+            path: 'cancellation-policy',
+            title: 'Plazo de cancelación | Piedrazul',
+            loadComponent: () =>
+              import('./features/admin/cancellation-policy-page/cancellation-policy-page').then(
+                (m) => m.CancellationPolicyPage,
+              ),
+          },
         ],
       },
       {

@@ -23,6 +23,12 @@ import { PageHeader } from '../../../shared/ui/molecules/page-header/page-header
         description="Define los días de atención, el horario y el tiempo entre citas de cada médico o terapista."
         link="/admin/configuration/availability"
       />
+      <app-option-card
+        icon="history"
+        heading="Plazo de cancelación"
+        description="Define con cuántas horas de anticipación pueden los pacientes cancelar una cita."
+        link="/admin/configuration/cancellation-policy"
+      />
     </div>
   `,
   styles: `

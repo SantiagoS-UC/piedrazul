@@ -9,11 +9,18 @@ import { Icon } from '../../../shared/ui/atoms/icon/icon';
 import { Spinner } from '../../../shared/ui/atoms/spinner/spinner';
 import { Alert } from '../../../shared/ui/molecules/alert/alert';
 import { PageHeader } from '../../../shared/ui/molecules/page-header/page-header';
-import { CANCELLATION_RULES, MyAppointment, MyAppointmentsApi, splitAppointments } from '../my-appointments-api';
+import {
+  CancellationOptions,
+  hoursLabel,
+  MyAppointment,
+  MyAppointmentsApi,
+  splitAppointments,
+} from '../my-appointments-api';
 import { CancelDialog } from '../organisms/cancel-dialog/cancel-dialog';
 
 /**
- * El paciente consulta sus citas y cancela las próximas (RF6).
+ * El paciente consulta sus citas y cancela las próximas (RF6), dentro del plazo que configuró el
+ * administrador (CR-01).
  */
 @Component({
   selector: 'app-my-appointments-page',
@@ -25,7 +32,6 @@ import { CancelDialog } from '../organisms/cancel-dialog/cancel-dialog';
 export class MyAppointmentsPage {
   private readonly api = inject(MyAppointmentsApi);
 
-  protected readonly rules = CANCELLATION_RULES;
   protected readonly formatTime = formatTime;
   protected readonly weekdayDate = (iso: string) => formatWeekdayDate(parseIsoDate(iso));
   protected readonly longDate = (iso: string) => formatLongDate(parseIsoDate(iso));
@@ -35,11 +41,29 @@ export class MyAppointmentsPage {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
   protected readonly cancelling = signal<MyAppointment | null>(null);
+  protected readonly cancellationOptions = signal<CancellationOptions | null>(null);
 
   protected readonly groups = computed(() => splitAppointments(this.appointments()));
+  protected readonly headerDescription = computed(() => {
+    const options = this.cancellationOptions();
+    return options
+      ? `Consulta tus citas y cancela las que no puedas atender, con mínimo ${hoursLabel(options.minHoursBefore)} de anticipación.`
+      : 'Consulta tus citas y cancela las que no puedas atender.';
+  });
+  protected readonly notCancellableHint = computed(() => {
+    const options = this.cancellationOptions();
+    return options
+      ? `Faltan menos de ${hoursLabel(options.minHoursBefore)}: ya no se puede cancelar en línea.`
+      : 'Ya no se puede cancelar en línea.';
+  });
 
   constructor() {
     this.load();
+    // El plazo lo define el administrador y puede cambiar: se pide al backend en vez de fijarlo aquí.
+    this.api.getCancellationOptions().subscribe({
+      next: (options) => this.cancellationOptions.set(options),
+      error: (error: unknown) => this.errorMessage.set(toApiError(error).message),
+    });
   }
 
   protected startCancel(appointment: MyAppointment): void {
