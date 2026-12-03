@@ -155,6 +155,27 @@ class AppointmentRepositoryIntegrationTest {
         assertThat(cancelled.cancellation().orElseThrow().reason()).isEqualTo("Trabajo");
     }
 
+    @Test
+    @DisplayName("CR-05: devuelve las citas vigentes del paciente desde una fecha, sin las canceladas ni las anteriores")
+    void findsScheduledAppointmentsOfPatientFromDate() {
+        Appointment yesterday = appointment(ANA, LAURA, TODAY.minusDays(1), TEN_AM);
+        Appointment wednesday = appointment(ANA, LAURA, WEDNESDAY, TEN_AM);
+        Appointment october = appointment(ANA, ANDRES, LocalDate.of(2026, 10, 7), LocalTime.of(14, 0));
+        Appointment cancelled = appointment(ANA, ANDRES, LocalDate.of(2026, 10, 14), LocalTime.of(14, 0));
+        Appointment otherPatient = appointment(CARLOS, LAURA, WEDNESDAY, LocalTime.of(8, 0));
+        repository.save(yesterday);
+        repository.save(wednesday);
+        repository.save(october);
+        repository.save(cancelled);
+        repository.save(otherPatient);
+        repository.save(cancelled.cancel(CancellationReason.TRAVEL, null, LOCAL_NOW, IntegrationTestConfiguration.NOW,
+                48));
+
+        assertThat(repository.findScheduledByPatientFrom(ANA, TODAY))
+                .extracting(Appointment::id)
+                .containsExactly(wednesday.id(), october.id());
+    }
+
     private static Appointment appointment(UUID patientId, UUID professionalId, LocalDate date, LocalTime time) {
         return Appointment.book(UUID.randomUUID(), patientId, professionalId, date, time, 20,
                 IntegrationTestConfiguration.NOW);

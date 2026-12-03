@@ -17,6 +17,9 @@ interface AppointmentJpaRepository extends JpaRepository<AppointmentEntity, UUID
 
     List<AppointmentEntity> findByPatientIdOrderByAppointmentDateDescStartTimeDesc(UUID patientId);
 
+    List<AppointmentEntity> findByPatientIdAndStatusAndAppointmentDateGreaterThanEqualOrderByAppointmentDateAscStartTimeAsc(
+            UUID patientId, AppointmentStatus status, LocalDate from);
+
     List<AppointmentEntity> findByAppointmentDateBetweenAndStatus(LocalDate from, LocalDate to,
             AppointmentStatus status);
 

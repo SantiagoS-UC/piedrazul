@@ -304,6 +304,63 @@ class AppointmentsAcceptanceTest {
     }
 
     @Nested
+    @DisplayName("CR-05: límite de citas por paciente")
+    class AppointmentLimit {
+
+        @Test
+        @DisplayName("Dado un paciente con dos citas activas, cuando intenta agendar una tercera, entonces el "
+                + "sistema explica el motivo y no crea la cita")
+        void thirdActiveAppointmentIsRejected() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+            book(ANA, ANDRES, "2026-10-07", "14:00");
+
+            mvc.perform(bookRequest(LAURA, THURSDAY, "10:00").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("Ya tienes 2 citas activas")));
+            mvc.perform(get("/api/appointments/mine").with(patient(ANA)))
+                    .andExpect(jsonPath("$.length()").value(2));
+        }
+
+        @Test
+        @DisplayName("Dado que el paciente cancela una de sus dos citas activas, entonces puede agendar otra")
+        void cancelledAppointmentDoesNotCount() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+            String cancelled = book(ANA, ANDRES, "2026-10-07", "14:00");
+            mvc.perform(cancelRequest(cancelled, "WORK", "").with(patient(ANA)))
+                    .andExpect(status().isOk());
+
+            book(ANA, LAURA, THURSDAY, "10:00");
+        }
+
+        @Test
+        @DisplayName("Dado un paciente con una cita con un profesional, cuando pide otra el mismo día con el "
+                + "mismo profesional, entonces el sistema explica el motivo y no crea la cita")
+        void sameDayWithSameProfessionalIsRejected() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+
+            mvc.perform(bookRequest(LAURA, WEDNESDAY, "11:00").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.date")
+                            .value("Ya tienes una cita con este profesional ese día. Elige otro día."));
+        }
+
+        @Test
+        @DisplayName("La regla también aplica cuando agenda el agendador por teléfono")
+        void appliesToSchedulerBooking() throws Exception {
+            book(CARLOS, LAURA, WEDNESDAY, "10:00");
+            book(CARLOS, ANDRES, "2026-10-07", "14:00");
+
+            mvc.perform(post("/api/appointments/for-patient").with(scheduler())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json("""
+                                    {"patientId": "%s", "professionalId": "%s", "date": "%s", "time": "10:00"}
+                                    """, CARLOS, LAURA, THURSDAY)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("El paciente ya tiene 2 citas activas")));
+        }
+    }
+
+    @Nested
     @DisplayName("HU: el profesional consulta el reporte de citas por mes")
     class MonthlyReport {
 

@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
+import co.edu.unicauca.piedrazul.appointments.domain.AppointmentLimitExceededException;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
 import co.edu.unicauca.piedrazul.appointments.domain.SlotTakenException;
@@ -161,6 +162,46 @@ class BookAppointmentServiceTest {
 
         assertThatThrownBy(() -> service.book(command(NEXT_WEDNESDAY, TEN_AM)))
                 .isInstanceOf(SlotTakenException.class);
+    }
+
+    @Test
+    @DisplayName("CR-05: con dos citas activas no agenda una tercera ni la guarda")
+    void rejectsThirdActiveAppointment() {
+        when(appointmentRepository.findScheduledByPatientFrom(PATIENT_ID, TODAY)).thenReturn(List.of(
+                existing(UUID.randomUUID(), TODAY.plusDays(3)), existing(UUID.randomUUID(), TODAY.plusDays(5))));
+
+        assertThatThrownBy(() -> service.book(command(NEXT_WEDNESDAY, TEN_AM)))
+                .isInstanceOf(AppointmentLimitExceededException.class)
+                .hasMessageStartingWith("Ya tienes 2 citas activas");
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("CR-05: no agenda dos citas el mismo día con el mismo profesional")
+    void rejectsSameDayWithSameProfessional() {
+        when(appointmentRepository.findScheduledByPatientFrom(PATIENT_ID, TODAY))
+                .thenReturn(List.of(existing(LAURA.id(), NEXT_WEDNESDAY)));
+
+        assertThatThrownBy(() -> service.book(command(NEXT_WEDNESDAY, TEN_AM)))
+                .isInstanceOf(AppointmentLimitExceededException.class)
+                .hasMessage("Ya tienes una cita con este profesional ese día. Elige otro día.");
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("CR-05: con una sola cita activa en otro día, sí agenda")
+    void allowsSecondAppointment() {
+        when(appointmentRepository.findScheduledByPatientFrom(PATIENT_ID, TODAY))
+                .thenReturn(List.of(existing(LAURA.id(), TODAY.plusDays(9))));
+
+        service.book(command(NEXT_WEDNESDAY, TEN_AM));
+
+        verify(appointmentRepository).save(any());
+    }
+
+    private static Appointment existing(UUID professionalId, LocalDate date) {
+        return Appointment.book(UUID.randomUUID(), PATIENT_ID, professionalId, date, LocalTime.of(8, 0), 30,
+                Instant.parse("2026-09-27T15:00:00Z"));
     }
 
     private void assertRejected(BookAppointmentCommand command, String message) {
