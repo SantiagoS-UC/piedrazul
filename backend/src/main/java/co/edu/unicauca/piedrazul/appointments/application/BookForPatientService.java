@@ -1,5 +1,6 @@
 package co.edu.unicauca.piedrazul.appointments.application;
 
+import co.edu.unicauca.piedrazul.appointments.domain.AppointmentLimitExceededException;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
 import co.edu.unicauca.piedrazul.identity.PatientDirectory;
 import co.edu.unicauca.piedrazul.identity.PatientSummary;
@@ -31,6 +32,8 @@ public class BookForPatientService {
         } catch (PatientAlreadyBookedException ex) {
             // El mensaje original le habla al paciente; aquí lo lee el agendador.
             throw PatientAlreadyBookedException.forStaff();
+        } catch (AppointmentLimitExceededException ex) {
+            throw ex.forStaff();
         }
     }
 }

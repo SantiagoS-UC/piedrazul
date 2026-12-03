@@ -6,17 +6,21 @@ import static co.edu.unicauca.piedrazul.appointments.application.BookingFixtures
 import static co.edu.unicauca.piedrazul.appointments.application.BookingFixtures.TODAY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
+import co.edu.unicauca.piedrazul.appointments.domain.CancellationReason;
+import co.edu.unicauca.piedrazul.configuration.SchedulingSettings;
 import co.edu.unicauca.piedrazul.identity.PatientDirectory;
 import co.edu.unicauca.piedrazul.identity.PatientSummary;
 import co.edu.unicauca.piedrazul.professionals.ProfessionalCatalog;
 import co.edu.unicauca.piedrazul.shared.domain.ResourceNotFoundException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
@@ -39,12 +43,16 @@ class PatientHistoryQueryServiceTest {
     private ProfessionalCatalog professionalCatalog;
     @Mock
     private AppointmentRepository appointmentRepository;
+    @Mock
+    private SchedulingSettings schedulingSettings;
 
     private PatientHistoryQueryService service;
 
     @BeforeEach
     void setUp() {
-        service = new PatientHistoryQueryService(patientDirectory, professionalCatalog, appointmentRepository, CLOCK);
+        service = new PatientHistoryQueryService(patientDirectory, professionalCatalog, appointmentRepository,
+                schedulingSettings, CLOCK);
+        lenient().when(schedulingSettings.minHoursBeforeCancelling()).thenReturn(48);
     }
 
     @Test
@@ -76,7 +84,7 @@ class PatientHistoryQueryServiceTest {
         Appointment inThreeDays = appointmentWith(LAURA.id(), TODAY.plusDays(3), LocalTime.of(8, 0));
         Appointment tomorrow = appointmentWith(LAURA.id(), TODAY.plusDays(1), LocalTime.of(8, 0));
         Appointment cancelled = appointmentWith(LAURA.id(), TODAY.plusDays(4), LocalTime.of(9, 0))
-                .cancel("Tengo un viaje de trabajo", CLOCK.instant(), TODAY);
+                .cancel(CancellationReason.TRAVEL, null, LocalDateTime.now(CLOCK), CLOCK.instant(), 48);
         when(patientDirectory.findByIds(List.of(ANA.id()))).thenReturn(List.of(ANA));
         when(appointmentRepository.findByPatient(ANA.id())).thenReturn(List.of(cancelled, inThreeDays, tomorrow));
         when(professionalCatalog.findAll()).thenReturn(List.of(LAURA));

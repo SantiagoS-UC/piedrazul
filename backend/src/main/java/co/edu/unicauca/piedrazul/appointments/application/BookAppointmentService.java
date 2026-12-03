@@ -3,6 +3,7 @@ package co.edu.unicauca.piedrazul.appointments.application;
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
+import co.edu.unicauca.piedrazul.appointments.domain.PatientAppointmentLimit;
 import co.edu.unicauca.piedrazul.appointments.domain.ProfessionalSchedule;
 import co.edu.unicauca.piedrazul.appointments.domain.SlotTakenException;
 import co.edu.unicauca.piedrazul.professionals.ProfessionalSummary;
@@ -15,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * HU-03, paso 4: registra la cita después de revalidar todo, porque entre que el paciente vio las
- * franjas y confirmó pudo cambiar la configuración u otra persona pudo tomar el horario.
+ * franjas y confirmó pudo cambiar la configuración u otra persona pudo tomar el horario. También
+ * aplica el límite de citas por paciente (CR-05).
  */
 @Service
 public class BookAppointmentService {
@@ -43,6 +45,10 @@ public class BookAppointmentService {
                 command.startTime(), schedule.slotMinutes(), null)) {
             throw new PatientAlreadyBookedException();
         }
+        // CR-05: máximo dos citas activas y no dos el mismo día con el mismo profesional.
+        PatientAppointmentLimit.checkNewAppointment(
+                appointmentRepository.findScheduledByPatientFrom(command.patientId(), now.toLocalDate()),
+                command.professionalId(), date, now);
         if (SlotRules.anyOverlaps(appointmentRepository.findByProfessionalAndDate(command.professionalId(), date),
                 date, command.startTime(), schedule.slotMinutes(), null)) {
             throw new SlotTakenException();

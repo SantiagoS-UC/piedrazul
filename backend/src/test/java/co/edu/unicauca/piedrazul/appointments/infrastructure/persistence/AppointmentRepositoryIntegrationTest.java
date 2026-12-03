@@ -7,10 +7,12 @@ import co.edu.unicauca.piedrazul.IntegrationTestConfiguration;
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentStatus;
+import co.edu.unicauca.piedrazul.appointments.domain.CancellationReason;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
 import co.edu.unicauca.piedrazul.appointments.domain.SlotTakenException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +39,8 @@ class AppointmentRepositoryIntegrationTest {
     private static final UUID ANDRES = UUID.fromString("20000000-0000-0000-0000-000000000002");
 
     private static final LocalDate TODAY = LocalDate.of(2026, 9, 28);
+    // Hora local de la clínica que corresponde a IntegrationTestConfiguration.NOW.
+    private static final LocalDateTime LOCAL_NOW = TODAY.atTime(9, 10);
     private static final LocalDate WEDNESDAY = LocalDate.of(2026, 9, 30);
     private static final LocalTime TEN_AM = LocalTime.of(10, 0);
 
@@ -89,7 +93,8 @@ class AppointmentRepositoryIntegrationTest {
     void cancelledAppointmentFreesSlot() {
         Appointment first = appointment(ANA, LAURA, WEDNESDAY, TEN_AM);
         repository.save(first);
-        repository.save(first.cancel("Tengo un viaje de trabajo", IntegrationTestConfiguration.NOW, TODAY));
+        repository.save(first.cancel(CancellationReason.OTHER, "Tengo un viaje de trabajo", LOCAL_NOW,
+                IntegrationTestConfiguration.NOW, 48));
 
         Appointment second = appointment(CARLOS, LAURA, WEDNESDAY, TEN_AM);
         repository.save(second);
@@ -101,6 +106,7 @@ class AppointmentRepositoryIntegrationTest {
         Appointment cancelled = repository.findById(first.id()).orElseThrow();
         assertThat(cancelled.isCancelled()).isTrue();
         assertThat(cancelled.cancellation().orElseThrow().reason()).isEqualTo("Tengo un viaje de trabajo");
+        assertThat(cancelled.cancellation().orElseThrow().category()).isEqualTo(CancellationReason.OTHER);
     }
 
     @Test
@@ -125,13 +131,49 @@ class AppointmentRepositoryIntegrationTest {
         repository.save(september);
         repository.save(october);
         repository.save(november);
-        repository.save(november.cancel("Ya no necesito la consulta", IntegrationTestConfiguration.NOW, TODAY));
+        repository.save(november.cancel(CancellationReason.HEALTH, null, LOCAL_NOW, IntegrationTestConfiguration.NOW,
+                48));
 
         assertThat(repository.findScheduledBetween(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)))
                 .extracting(Appointment::id)
                 .containsExactlyInAnyOrder(september.id(), october.id());
         assertThat(repository.firstScheduledDate()).contains(WEDNESDAY);
         assertThat(repository.lastScheduledDate()).contains(LocalDate.of(2026, 10, 14));
+    }
+
+    @Test
+    @DisplayName("CR-01: guarda el motivo elegido de la lista y su nombre para el historial")
+    void savesListedCancellationReason() {
+        Appointment appointment = appointment(ANA, LAURA, WEDNESDAY, TEN_AM);
+        repository.save(appointment);
+
+        repository.save(appointment.cancel(CancellationReason.WORK, null, LOCAL_NOW, IntegrationTestConfiguration.NOW,
+                48));
+
+        Appointment cancelled = repository.findById(appointment.id()).orElseThrow();
+        assertThat(cancelled.cancellation().orElseThrow().category()).isEqualTo(CancellationReason.WORK);
+        assertThat(cancelled.cancellation().orElseThrow().reason()).isEqualTo("Trabajo");
+    }
+
+    @Test
+    @DisplayName("CR-05: devuelve las citas vigentes del paciente desde una fecha, sin las canceladas ni las anteriores")
+    void findsScheduledAppointmentsOfPatientFromDate() {
+        Appointment yesterday = appointment(ANA, LAURA, TODAY.minusDays(1), TEN_AM);
+        Appointment wednesday = appointment(ANA, LAURA, WEDNESDAY, TEN_AM);
+        Appointment october = appointment(ANA, ANDRES, LocalDate.of(2026, 10, 7), LocalTime.of(14, 0));
+        Appointment cancelled = appointment(ANA, ANDRES, LocalDate.of(2026, 10, 14), LocalTime.of(14, 0));
+        Appointment otherPatient = appointment(CARLOS, LAURA, WEDNESDAY, LocalTime.of(8, 0));
+        repository.save(yesterday);
+        repository.save(wednesday);
+        repository.save(october);
+        repository.save(cancelled);
+        repository.save(otherPatient);
+        repository.save(cancelled.cancel(CancellationReason.TRAVEL, null, LOCAL_NOW, IntegrationTestConfiguration.NOW,
+                48));
+
+        assertThat(repository.findScheduledByPatientFrom(ANA, TODAY))
+                .extracting(Appointment::id)
+                .containsExactly(wednesday.id(), october.id());
     }
 
     private static Appointment appointment(UUID patientId, UUID professionalId, LocalDate date, LocalTime time) {

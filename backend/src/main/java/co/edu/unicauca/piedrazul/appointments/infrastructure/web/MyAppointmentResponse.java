@@ -10,7 +10,7 @@ import java.util.UUID;
  *
  * @param time               hora de inicio en formato HH:mm
  * @param status             UPCOMING, PAST o CANCELLED
- * @param cancellable        si todavía puede cancelarla (mínimo dos días antes)
+ * @param cancellable        si todavía puede cancelarla, según el plazo que configuró el administrador
  * @param cancellationReason {@code null} si la cita no se canceló
  */
 public record MyAppointmentResponse(UUID id, LocalDate date, String time, int durationMinutes,

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
+import co.edu.unicauca.piedrazul.appointments.domain.AppointmentLimitExceededException;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
 import co.edu.unicauca.piedrazul.identity.PatientDirectory;
 import co.edu.unicauca.piedrazul.identity.PatientSummary;
@@ -81,6 +82,19 @@ class BookForPatientServiceTest {
         assertThatThrownBy(() -> service.book(command))
                 .isInstanceOf(PatientAlreadyBookedException.class)
                 .hasMessage("El paciente ya tiene una cita a esa hora. Elige otro horario.");
+    }
+
+    @Test
+    @DisplayName("CR-05: si el paciente llegó al límite de citas, el mensaje le habla al agendador")
+    void explainsLimitToStaff() {
+        BookAppointmentCommand command = command(ANA.id());
+        when(patientDirectory.findByIds(List.of(ANA.id()))).thenReturn(List.of(ANA));
+        when(bookAppointmentService.book(command)).thenThrow(AppointmentLimitExceededException.tooManyActive());
+
+        assertThatThrownBy(() -> service.book(command))
+                .isInstanceOf(AppointmentLimitExceededException.class)
+                .hasMessage("El paciente ya tiene 2 citas activas, que es el máximo. Podrá agendar otra cuando pase "
+                        + "alguna de ellas o si la cancela.");
     }
 
     private static BookAppointmentCommand command(UUID patientId) {

@@ -42,12 +42,18 @@ public class MyAppointmentsController {
                 .toList();
     }
 
+    /** CR-01: plazo vigente y motivos de la lista, para el formulario de cancelación. */
+    @GetMapping("/cancellation-options")
+    public CancellationOptionsResponse cancellationOptions() {
+        return CancellationOptionsResponse.withMinHoursBefore(cancelAppointmentService.minHoursBefore());
+    }
+
     // POST y no DELETE: la cita no se borra, cambia de estado y guarda el motivo.
     @PostMapping("/{appointmentId}/cancel")
     public MyAppointmentResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID appointmentId,
             @Valid @RequestBody CancelAppointmentRequest request) {
         CancelAppointmentCommand command = new CancelAppointmentCommand(UUID.fromString(jwt.getSubject()),
-                appointmentId, request.reason());
+                appointmentId, request.category(), request.reason());
         return MyAppointmentResponse.from(cancelAppointmentService.cancel(command));
     }
 }

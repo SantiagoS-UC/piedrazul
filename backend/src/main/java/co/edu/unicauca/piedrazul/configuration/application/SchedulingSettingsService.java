@@ -2,6 +2,7 @@ package co.edu.unicauca.piedrazul.configuration.application;
 
 import co.edu.unicauca.piedrazul.configuration.AvailabilitySummary;
 import co.edu.unicauca.piedrazul.configuration.SchedulingSettings;
+import co.edu.unicauca.piedrazul.configuration.domain.CancellationPolicyRepository;
 import co.edu.unicauca.piedrazul.configuration.domain.ProfessionalAvailability;
 import co.edu.unicauca.piedrazul.configuration.domain.ProfessionalAvailabilityRepository;
 import co.edu.unicauca.piedrazul.configuration.domain.SchedulingWindowRepository;
@@ -17,11 +18,14 @@ public class SchedulingSettingsService implements SchedulingSettings {
 
     private final SchedulingWindowRepository windowRepository;
     private final ProfessionalAvailabilityRepository availabilityRepository;
+    private final CancellationPolicyRepository cancellationPolicyRepository;
 
     public SchedulingSettingsService(SchedulingWindowRepository windowRepository,
-            ProfessionalAvailabilityRepository availabilityRepository) {
+            ProfessionalAvailabilityRepository availabilityRepository,
+            CancellationPolicyRepository cancellationPolicyRepository) {
         this.windowRepository = windowRepository;
         this.availabilityRepository = availabilityRepository;
+        this.cancellationPolicyRepository = cancellationPolicyRepository;
     }
 
     @Override
@@ -32,6 +36,12 @@ public class SchedulingSettingsService implements SchedulingSettings {
     @Override
     public LocalDate lastBookableDate(LocalDate today) {
         return windowRepository.current().lastBookableDate(today);
+    }
+
+    // Se lee en cada consulta para que un cambio del administrador aplique de inmediato.
+    @Override
+    public int minHoursBeforeCancelling() {
+        return cancellationPolicyRepository.current().minHoursBefore();
     }
 
     @Override

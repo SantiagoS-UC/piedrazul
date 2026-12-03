@@ -19,16 +19,25 @@ import { formatTime, formatWeekdayDate, parseIsoDate } from '../../../../shared/
 import { Button } from '../../../../shared/ui/atoms/button/button';
 import { FieldControl } from '../../../../shared/ui/atoms/field-control/field-control';
 import { Alert } from '../../../../shared/ui/molecules/alert/alert';
+import { ChoiceButton } from '../../../../shared/ui/molecules/choice-button/choice-button';
 import { describedBy, FormField } from '../../../../shared/ui/molecules/form-field/form-field';
-import { CANCELLATION_RULES, MyAppointment, MyAppointmentsApi } from '../../my-appointments-api';
+import {
+  CANCELLATION_RULES,
+  CancellationCategory,
+  CancellationOptions,
+  hoursLabel,
+  MyAppointment,
+  MyAppointmentsApi,
+} from '../../my-appointments-api';
 
 /**
- * RF6: confirma la cancelación de una cita y pide el motivo. Usa el diálogo nativo del navegador,
- * que mantiene el foco dentro y se cierra con Escape.
+ * RF6 y CR-01: confirma la cancelación de una cita y pide elegir el motivo de una lista; solo con
+ * «Otro» hay que escribirlo. Usa el diálogo nativo del navegador, que mantiene el foco dentro y se
+ * cierra con Escape.
  */
 @Component({
   selector: 'app-cancel-dialog',
-  imports: [ReactiveFormsModule, Alert, Button, FieldControl, FormField],
+  imports: [ReactiveFormsModule, Alert, Button, ChoiceButton, FieldControl, FormField],
   template: `
     <dialog #dialog aria-labelledby="cancel-title" (close)="closed.emit()">
       <h2 id="cancel-title">Cancelar cita</h2>
@@ -42,24 +51,45 @@ import { CANCELLATION_RULES, MyAppointment, MyAppointmentsApi } from '../../my-a
       </p>
 
       <form novalidate (submit)="submit($event)">
-        <app-form-field
-          label="¿Por qué cancelas la cita?"
-          fieldId="cancel-reason"
-          required
-          [hint]="hint"
-          [error]="reasonError()"
-        >
-          <textarea
-            appFieldControl
-            id="cancel-reason"
-            rows="4"
-            [attr.maxlength]="rules.reasonMaxLength"
-            [formControl]="reason"
-            [invalid]="!!reasonError()"
-            [describedBy]="describedBy('cancel-reason', true)"
-          ></textarea>
-        </app-form-field>
-        <p class="counter" aria-live="polite">{{ length() }} / {{ rules.reasonMaxLength }}</p>
+        <fieldset aria-describedby="cancel-category-error">
+          <legend>¿Por qué cancelas la cita? <span class="required" aria-hidden="true">*</span></legend>
+          @if (deadline()) {
+            <p class="hint">Recuerda que las citas se cancelan con mínimo {{ deadline() }} de anticipación.</p>
+          }
+          <div class="reasons">
+            @for (option of options()?.reasons ?? []; track option.code) {
+              <button
+                appChoice
+                type="button"
+                [label]="option.label"
+                [selected]="category() === option.code"
+                (click)="choose(option.code)"
+              ></button>
+            }
+          </div>
+          <p class="error" id="cancel-category-error" aria-live="polite">{{ categoryError() }}</p>
+        </fieldset>
+
+        @if (requiresWrittenReason()) {
+          <app-form-field
+            label="Escribe el motivo"
+            fieldId="cancel-reason"
+            required
+            [hint]="hint"
+            [error]="reasonError()"
+          >
+            <textarea
+              appFieldControl
+              id="cancel-reason"
+              rows="4"
+              [attr.maxlength]="rules.reasonMaxLength"
+              [formControl]="reason"
+              [invalid]="!!reasonError()"
+              [describedBy]="describedBy('cancel-reason', true)"
+            ></textarea>
+          </app-form-field>
+          <p class="counter" aria-live="polite">{{ length() }} / {{ rules.reasonMaxLength }}</p>
+        }
 
         @if (errorMessage()) {
           <app-alert type="error">{{ errorMessage() }}</app-alert>
@@ -107,6 +137,38 @@ import { CANCELLATION_RULES, MyAppointment, MyAppointmentsApi } from '../../my-a
       margin: 0.5rem 0 1.25rem;
     }
 
+    fieldset {
+      margin: 0 0 1rem;
+      padding: 0;
+      border: none;
+    }
+
+    legend {
+      margin-bottom: 0.5rem;
+      font-weight: 600;
+    }
+
+    .required,
+    .error {
+      color: var(--pz-color-danger);
+    }
+
+    .hint {
+      margin-bottom: 0.75rem;
+      color: var(--pz-color-text-muted);
+    }
+
+    .reasons {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+
+    .error {
+      min-height: 1.25rem;
+      margin-top: 0.5rem;
+    }
+
     textarea {
       min-height: 7rem;
       padding: 0.75rem 1rem;
@@ -135,12 +197,15 @@ export class CancelDialog {
 
   /** La cita que se cancela; al recibir una, el diálogo se abre. */
   readonly appointment = input<MyAppointment | null>(null);
+  /** Plazo vigente y motivos de la lista, que vienen del backend. */
+  readonly options = input<CancellationOptions | null>(null);
   readonly cancelled = output<MyAppointment>();
   readonly closed = output<void>();
 
   protected readonly rules = CANCELLATION_RULES;
   protected readonly describedBy = describedBy;
   protected readonly hint = `Escribe al menos ${CANCELLATION_RULES.reasonMinLength} caracteres. Lo verá la clínica.`;
+  protected readonly category = signal<CancellationCategory | null>(null);
   protected readonly reason = new FormControl('', {
     nonNullable: true,
     validators: [Validators.required, Validators.maxLength(CANCELLATION_RULES.reasonMaxLength)],
@@ -150,10 +215,25 @@ export class CancelDialog {
   protected readonly submitted = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
-  /** Error que devolvió el servidor para el campo, si lo hay. */
+  /** Errores que devolvió el servidor para cada campo, si los hay. */
   private readonly serverReasonError = signal<string | null>(null);
+  private readonly serverCategoryError = signal<string | null>(null);
 
   protected readonly length = computed(() => this.reasonValue().length);
+  protected readonly deadline = computed(() => {
+    const options = this.options();
+    return options ? hoursLabel(options.minHoursBefore) : null;
+  });
+  protected readonly requiresWrittenReason = computed(
+    () => this.options()?.reasons.find((option) => option.code === this.category())?.requiresWrittenReason ?? false,
+  );
+  protected readonly categoryError = computed(() => {
+    const server = this.serverCategoryError();
+    if (server) {
+      return server;
+    }
+    return this.submitted() && !this.category() ? 'Elige el motivo de la cancelación.' : null;
+  });
   protected readonly when = computed(() => {
     const appointment = this.appointment();
     return appointment
@@ -165,7 +245,7 @@ export class CancelDialog {
     if (server) {
       return server;
     }
-    if (!this.submitted()) {
+    if (!this.submitted() || !this.requiresWrittenReason()) {
       return null;
     }
     const text = this.reasonValue().trim();
@@ -188,6 +268,12 @@ export class CancelDialog {
     });
   }
 
+  protected choose(category: CancellationCategory): void {
+    this.category.set(category);
+    this.serverCategoryError.set(null);
+    this.serverReasonError.set(null);
+  }
+
   // El formulario no usa [formGroup], así que Angular no intercepta el envío: sin preventDefault el
   // navegador recargaría la página.
   protected submit(event: Event): void {
@@ -199,13 +285,15 @@ export class CancelDialog {
     const appointment = this.appointment();
     this.submitted.set(true);
     this.serverReasonError.set(null);
-    if (!appointment || this.reasonError()) {
+    this.serverCategoryError.set(null);
+    const category = this.category();
+    if (!appointment || !category || this.reasonError()) {
       return;
     }
     this.saving.set(true);
     this.errorMessage.set(null);
     this.api
-      .cancel(appointment.id, this.reason.value.trim())
+      .cancel(appointment.id, category, this.requiresWrittenReason() ? this.reason.value.trim() : null)
       .pipe(finalize(() => this.saving.set(false)))
       .subscribe({
         next: (result) => {
@@ -216,6 +304,8 @@ export class CancelDialog {
           const apiError = toApiError(error);
           if (apiError.fieldErrors['reason']) {
             this.serverReasonError.set(apiError.fieldErrors['reason']);
+          } else if (apiError.fieldErrors['category']) {
+            this.serverCategoryError.set(apiError.fieldErrors['category']);
           } else {
             this.errorMessage.set(apiError.message);
           }
@@ -225,7 +315,9 @@ export class CancelDialog {
 
   private reset(): void {
     this.reason.reset('');
+    this.category.set(null);
     this.submitted.set(false);
+    this.serverCategoryError.set(null);
     this.errorMessage.set(null);
     this.serverReasonError.set(null);
   }

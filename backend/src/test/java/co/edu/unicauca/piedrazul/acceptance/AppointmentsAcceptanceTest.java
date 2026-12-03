@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,6 +64,8 @@ class AppointmentsAcceptanceTest {
     @BeforeEach
     void setUp() {
         jdbcTemplate.update("DELETE FROM appointments");
+        // Plazo de cancelación por defecto: una prueba puede haberlo cambiado como administrador.
+        jdbcTemplate.update("UPDATE cancellation_settings SET min_hours_before = 48");
         // UTF-8 explícito para comparar los mensajes con tildes tal como los recibe el navegador.
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity())
@@ -174,16 +177,16 @@ class AppointmentsAcceptanceTest {
     }
 
     @Nested
-    @DisplayName("HU: el paciente cancela una cita")
+    @DisplayName("HU: el paciente cancela una cita (con CR-01, plazo configurable y motivo de lista)")
     class Cancellation {
 
         @Test
-        @DisplayName("Dada una cita dentro de dos días o más, cuando el paciente la cancela con un motivo, "
-                + "entonces queda cancelada y otro paciente puede tomar esa franja")
+        @DisplayName("Dada una cita dentro del plazo, cuando el paciente la cancela con el motivo «Otro» y lo "
+                + "escribe, entonces queda cancelada con ese texto y otro paciente puede tomar esa franja")
         void cancellationFreesSlot() throws Exception {
             String id = book(ANA, LAURA, WEDNESDAY, "10:00");
 
-            mvc.perform(cancelRequest(id, "Tengo un viaje de trabajo").with(patient(ANA)))
+            mvc.perform(cancelRequest(id, "OTHER", "Tengo un viaje de trabajo").with(patient(ANA)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("CANCELLED"))
                     .andExpect(jsonPath("$.cancellationReason").value("Tengo un viaje de trabajo"));
@@ -195,24 +198,99 @@ class AppointmentsAcceptanceTest {
         }
 
         @Test
-        @DisplayName("Dada una cita para mañana, cuando el paciente intenta cancelarla, entonces el sistema le "
-                + "explica que se cancela con mínimo dos días de anticipación")
-        void lessThanTwoDaysIsRejected() throws Exception {
-            String id = book(ANA, LAURA, TOMORROW, "10:00");
+        @DisplayName("Dada una cita dentro del plazo, cuando el paciente elige el motivo «Salud» de la lista, "
+                + "entonces queda cancelada sin tener que escribir nada")
+        void cancelsWithListedReason() throws Exception {
+            String id = book(ANA, LAURA, WEDNESDAY, "10:00");
 
-            mvc.perform(cancelRequest(id, "Tengo un viaje de trabajo").with(patient(ANA)))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message", containsString("mínimo 2 días de anticipación")));
+            mvc.perform(cancelRequest(id, "HEALTH", "").with(patient(ANA)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.cancellationReason").value("Salud"));
         }
 
         @Test
-        @DisplayName("Cuando el paciente no escribe el motivo, entonces el sistema se lo pide")
+        @DisplayName("Dada una cita para mañana y el plazo por defecto de 48 horas, cuando el paciente intenta "
+                + "cancelarla, entonces el sistema le explica el plazo vigente")
+        void lessThanDeadlineIsRejected() throws Exception {
+            String id = book(ANA, LAURA, TOMORROW, "10:00");
+
+            mvc.perform(cancelRequest(id, "TRAVEL", "").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("mínimo 48 horas de anticipación")));
+        }
+
+        @Test
+        @DisplayName("Dado que el administrador sube el plazo a 72 horas, cuando el paciente intenta cancelar "
+                + "una cita del miércoles, entonces la nueva regla aplica de inmediato, sin volver a desplegar")
+        void newDeadlineAppliesImmediately() throws Exception {
+            String id = book(ANA, LAURA, WEDNESDAY, "10:00");
+
+            mvc.perform(put("/api/configuration/cancellation-policy").with(admin())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"hours": 72}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.hours").value(72));
+
+            mvc.perform(get("/api/appointments/mine").with(patient(ANA)))
+                    .andExpect(jsonPath("$[0].cancellable").value(false));
+            mvc.perform(cancelRequest(id, "TRAVEL", "").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("mínimo 72 horas de anticipación")));
+        }
+
+        @Test
+        @DisplayName("Dado que el administrador baja el plazo a 24 horas, cuando el paciente cancela una cita de "
+                + "mañana, entonces queda cancelada")
+        void lowerDeadlineAllowsTomorrow() throws Exception {
+            String id = book(ANA, LAURA, TOMORROW, "10:00");
+            mvc.perform(put("/api/configuration/cancellation-policy").with(admin())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"hours": 24}
+                                    """))
+                    .andExpect(status().isOk());
+
+            mvc.perform(cancelRequest(id, "WORK", "").with(patient(ANA)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("CANCELLED"));
+        }
+
+        @Test
+        @DisplayName("El paciente consulta el plazo vigente y los motivos de la lista antes de cancelar")
+        void showsCancellationOptions() throws Exception {
+            mvc.perform(get("/api/appointments/mine/cancellation-options").with(patient(ANA)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.minHoursBefore").value(48))
+                    .andExpect(jsonPath("$.reasons[*].label").value(contains("Viaje", "Salud", "Trabajo", "Otro")))
+                    .andExpect(jsonPath("$.reasons[3].requiresWrittenReason").value(true));
+        }
+
+        @Test
+        @DisplayName("Cuando el paciente no elige el motivo, o elige «Otro» sin escribirlo, el sistema se lo pide")
         void reasonIsRequired() throws Exception {
             String id = book(ANA, LAURA, WEDNESDAY, "10:00");
 
-            mvc.perform(cancelRequest(id, "").with(patient(ANA)))
+            mvc.perform(post("/api/appointments/mine/{id}/cancel", id).with(patient(ANA))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.category").value("Elige el motivo de la cancelación."));
+            mvc.perform(cancelRequest(id, "OTHER", "").with(patient(ANA)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.fieldErrors.reason").value("Escribe el motivo de la cancelación."));
+        }
+
+        @Test
+        @DisplayName("Solo el administrador puede cambiar el plazo de cancelación")
+        void onlyAdminChangesDeadline() throws Exception {
+            mvc.perform(put("/api/configuration/cancellation-policy").with(patient(ANA))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"hours": 1}
+                                    """))
+                    .andExpect(status().isForbidden());
         }
 
         @Test
@@ -220,8 +298,65 @@ class AppointmentsAcceptanceTest {
         void otherPatientIsForbidden() throws Exception {
             String id = book(ANA, LAURA, WEDNESDAY, "10:00");
 
-            mvc.perform(cancelRequest(id, "Tengo un viaje de trabajo").with(patient(CARLOS)))
+            mvc.perform(cancelRequest(id, "TRAVEL", "").with(patient(CARLOS)))
                     .andExpect(status().isForbidden());
+        }
+    }
+
+    @Nested
+    @DisplayName("CR-05: límite de citas por paciente")
+    class AppointmentLimit {
+
+        @Test
+        @DisplayName("Dado un paciente con dos citas activas, cuando intenta agendar una tercera, entonces el "
+                + "sistema explica el motivo y no crea la cita")
+        void thirdActiveAppointmentIsRejected() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+            book(ANA, ANDRES, "2026-10-07", "14:00");
+
+            mvc.perform(bookRequest(LAURA, THURSDAY, "10:00").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("Ya tienes 2 citas activas")));
+            mvc.perform(get("/api/appointments/mine").with(patient(ANA)))
+                    .andExpect(jsonPath("$.length()").value(2));
+        }
+
+        @Test
+        @DisplayName("Dado que el paciente cancela una de sus dos citas activas, entonces puede agendar otra")
+        void cancelledAppointmentDoesNotCount() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+            String cancelled = book(ANA, ANDRES, "2026-10-07", "14:00");
+            mvc.perform(cancelRequest(cancelled, "WORK", "").with(patient(ANA)))
+                    .andExpect(status().isOk());
+
+            book(ANA, LAURA, THURSDAY, "10:00");
+        }
+
+        @Test
+        @DisplayName("Dado un paciente con una cita con un profesional, cuando pide otra el mismo día con el "
+                + "mismo profesional, entonces el sistema explica el motivo y no crea la cita")
+        void sameDayWithSameProfessionalIsRejected() throws Exception {
+            book(ANA, LAURA, WEDNESDAY, "10:00");
+
+            mvc.perform(bookRequest(LAURA, WEDNESDAY, "11:00").with(patient(ANA)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.date")
+                            .value("Ya tienes una cita con este profesional ese día. Elige otro día."));
+        }
+
+        @Test
+        @DisplayName("La regla también aplica cuando agenda el agendador por teléfono")
+        void appliesToSchedulerBooking() throws Exception {
+            book(CARLOS, LAURA, WEDNESDAY, "10:00");
+            book(CARLOS, ANDRES, "2026-10-07", "14:00");
+
+            mvc.perform(post("/api/appointments/for-patient").with(scheduler())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json("""
+                                    {"patientId": "%s", "professionalId": "%s", "date": "%s", "time": "10:00"}
+                                    """, CARLOS, LAURA, THURSDAY)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", containsString("El paciente ya tiene 2 citas activas")));
         }
     }
 
@@ -236,7 +371,7 @@ class AppointmentsAcceptanceTest {
             book(ANA, LAURA, WEDNESDAY, "10:00");
             book(CARLOS, LAURA, "2026-10-14", "08:00");
             String cancelled = book(ANA, ANDRES, "2026-10-07", "14:00");
-            mvc.perform(cancelRequest(cancelled, "Ya no necesito la consulta").with(patient(ANA)))
+            mvc.perform(cancelRequest(cancelled, "OTHER", "Ya no necesito la consulta").with(patient(ANA)))
                     .andExpect(status().isOk());
 
             mvc.perform(get("/api/appointments/report/monthly").param("year", "2026").with(professional(LAURA)))
@@ -274,12 +409,13 @@ class AppointmentsAcceptanceTest {
                         """, professionalId, date, time));
     }
 
-    private static MockHttpServletRequestBuilder cancelRequest(String appointmentId, String reason) {
+    private static MockHttpServletRequestBuilder cancelRequest(String appointmentId, String category,
+            String reason) {
         return post("/api/appointments/mine/{id}/cancel", appointmentId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json("""
-                        {"reason": "%s"}
-                        """, reason));
+                        {"category": "%s", "reason": "%s"}
+                        """, category, reason));
     }
 
     private static String json(String template, Object... values) {
@@ -292,6 +428,10 @@ class AppointmentsAcceptanceTest {
 
     private static RequestPostProcessor professional(String id) {
         return user(id, "ROLE_PROFESSIONAL");
+    }
+
+    private static RequestPostProcessor admin() {
+        return user(UUID.randomUUID().toString(), "ROLE_ADMIN");
     }
 
     private static RequestPostProcessor scheduler() {
