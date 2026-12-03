@@ -17,8 +17,7 @@ import java.util.UUID;
  */
 public class Appointment {
 
-    /** RF6: se cancela con mínimo dos días de anticipación. */
-    public static final int MIN_DAYS_BEFORE_CANCELLING = 2;
+    /** Aplica al motivo que escribe el paciente cuando elige «Otro». */
     public static final int MIN_REASON_LENGTH = 10;
     public static final int MAX_REASON_LENGTH = 500;
 
@@ -88,28 +87,49 @@ public class Appointment {
     }
 
     /**
-     * Solo se pueden cancelar citas vigentes cuya fecha sea al menos dos días después de hoy: una cita
-     * del miércoles se puede cancelar hasta el lunes.
+     * CR-01: solo se pueden cancelar citas vigentes a las que les falten al menos las horas que
+     * configuró el administrador. Con 48 horas, una cita del miércoles a las 10:00 se puede cancelar
+     * hasta el lunes a las 10:00.
+     *
+     * @param now            fecha y hora actual en la zona horaria de la clínica
+     * @param minHoursBefore plazo vigente, en horas
      */
-    public boolean canBeCancelledOn(LocalDate today) {
-        return !isCancelled() && !date.isBefore(today.plusDays(MIN_DAYS_BEFORE_CANCELLING));
+    public boolean canBeCancelledAt(LocalDateTime now, int minHoursBefore) {
+        if (minHoursBefore < 0) {
+            throw new IllegalArgumentException("El plazo de cancelación no puede ser negativo.");
+        }
+        return !isCancelled() && !now.plusHours(minHoursBefore).isAfter(date.atTime(startTime));
     }
 
     /**
-     * RF6: el paciente cancela la cita dejando el motivo.
+     * RF6 y CR-01: el paciente cancela la cita eligiendo el motivo de una lista. Si elige «Otro»,
+     * debe escribirlo.
      *
-     * @param today fecha actual en la zona horaria de la clínica
+     * @param category       motivo elegido
+     * @param writtenReason  lo que escribió el paciente; solo se usa con «Otro»
+     * @param now            fecha y hora actual en la zona horaria de la clínica
+     * @param cancelledAt    instante en que se cancela
+     * @param minHoursBefore plazo vigente, en horas
      */
-    public Appointment cancel(String reason, Instant now, LocalDate today) {
+    public Appointment cancel(CancellationReason category, String writtenReason, LocalDateTime now,
+            Instant cancelledAt, int minHoursBefore) {
         if (isCancelled()) {
             throw new BusinessRuleViolationException("Esta cita ya estaba cancelada.");
         }
-        if (!canBeCancelledOn(today)) {
-            throw new BusinessRuleViolationException("Las citas se cancelan con mínimo "
-                    + MIN_DAYS_BEFORE_CANCELLING + " días de anticipación. Si no puedes asistir, comunícate con "
-                    + "la clínica.");
+        if (!canBeCancelledAt(now, minHoursBefore)) {
+            throw new BusinessRuleViolationException("Las citas se cancelan con mínimo " + hours(minHoursBefore)
+                    + " de anticipación. Si no puedes asistir, comunícate con la clínica.");
         }
-        String cleanReason = reason == null ? "" : reason.strip();
+        if (category == null) {
+            throw new BusinessRuleViolationException("category", "Elige el motivo de la cancelación.");
+        }
+        String reason = category.requiresWrittenReason() ? validWrittenReason(writtenReason) : category.label();
+        return new Appointment(id, patientId, professionalId, date, startTime, durationMinutes, createdAt,
+                new Cancellation(category, reason, cancelledAt));
+    }
+
+    private static String validWrittenReason(String writtenReason) {
+        String cleanReason = writtenReason == null ? "" : writtenReason.strip();
         if (cleanReason.isEmpty()) {
             throw new BusinessRuleViolationException("reason", "Escribe el motivo de la cancelación.");
         }
@@ -121,8 +141,11 @@ public class Appointment {
             throw new BusinessRuleViolationException("reason",
                     "El motivo puede tener máximo " + MAX_REASON_LENGTH + " caracteres.");
         }
-        return new Appointment(id, patientId, professionalId, date, startTime, durationMinutes, createdAt,
-                new Cancellation(cleanReason, now));
+        return cleanReason;
+    }
+
+    private static String hours(int hours) {
+        return hours == 1 ? "1 hora" : hours + " horas";
     }
 
     public boolean isCancelled() {

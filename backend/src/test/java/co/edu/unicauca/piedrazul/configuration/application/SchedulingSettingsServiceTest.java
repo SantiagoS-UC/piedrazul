@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.configuration.AvailabilitySummary;
+import co.edu.unicauca.piedrazul.configuration.domain.CancellationPolicy;
+import co.edu.unicauca.piedrazul.configuration.domain.CancellationPolicyRepository;
 import co.edu.unicauca.piedrazul.configuration.domain.ProfessionalAvailability;
 import co.edu.unicauca.piedrazul.configuration.domain.ProfessionalAvailabilityRepository;
 import co.edu.unicauca.piedrazul.configuration.domain.SchedulingWindow;
@@ -28,12 +30,15 @@ class SchedulingSettingsServiceTest {
     private SchedulingWindowRepository windowRepository;
     @Mock
     private ProfessionalAvailabilityRepository availabilityRepository;
+    @Mock
+    private CancellationPolicyRepository cancellationPolicyRepository;
 
     private SchedulingSettingsService service;
 
     @BeforeEach
     void setUp() {
-        service = new SchedulingSettingsService(windowRepository, availabilityRepository);
+        service = new SchedulingSettingsService(windowRepository, availabilityRepository,
+                cancellationPolicyRepository);
     }
 
     @Test
@@ -42,6 +47,14 @@ class SchedulingSettingsServiceTest {
         when(windowRepository.current()).thenReturn(new SchedulingWindow(3));
 
         assertThat(service.schedulingWindowWeeks()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("CR-01: expone el plazo de cancelación vigente, en horas")
+    void exposesCancellationDeadline() {
+        when(cancellationPolicyRepository.current()).thenReturn(new CancellationPolicy(72));
+
+        assertThat(service.minHoursBeforeCancelling()).isEqualTo(72);
     }
 
     @Test

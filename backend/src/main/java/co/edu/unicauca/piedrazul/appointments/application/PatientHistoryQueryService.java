@@ -2,6 +2,7 @@ package co.edu.unicauca.piedrazul.appointments.application;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
+import co.edu.unicauca.piedrazul.configuration.SchedulingSettings;
 import co.edu.unicauca.piedrazul.identity.PatientDirectory;
 import co.edu.unicauca.piedrazul.identity.PatientSummary;
 import co.edu.unicauca.piedrazul.professionals.ProfessionalCatalog;
@@ -29,13 +30,15 @@ public class PatientHistoryQueryService {
     private final PatientDirectory patientDirectory;
     private final ProfessionalCatalog professionalCatalog;
     private final AppointmentRepository appointmentRepository;
+    private final SchedulingSettings schedulingSettings;
     private final Clock clock;
 
     PatientHistoryQueryService(PatientDirectory patientDirectory, ProfessionalCatalog professionalCatalog,
-            AppointmentRepository appointmentRepository, Clock clock) {
+            AppointmentRepository appointmentRepository, SchedulingSettings schedulingSettings, Clock clock) {
         this.patientDirectory = patientDirectory;
         this.professionalCatalog = professionalCatalog;
         this.appointmentRepository = appointmentRepository;
+        this.schedulingSettings = schedulingSettings;
         this.clock = clock;
     }
 
@@ -49,12 +52,13 @@ public class PatientHistoryQueryService {
         Map<UUID, ProfessionalSummary> professionals = professionalCatalog.findAll().stream()
                 .collect(Collectors.toMap(ProfessionalSummary::id, Function.identity()));
         LocalDateTime now = LocalDateTime.now(clock);
+        int minHoursBeforeCancelling = schedulingSettings.minHoursBeforeCancelling();
 
         List<PatientHistoryEntry> entries = appointments.stream()
                 .map(appointment -> new PatientHistoryEntry(appointment,
                         Optional.ofNullable(professionals.get(appointment.professionalId())),
                         !appointment.isCancelled() && appointment.isUpcomingAt(now),
-                        appointment.canBeCancelledOn(now.toLocalDate())))
+                        appointment.canBeCancelledAt(now, minHoursBeforeCancelling)))
                 .toList();
         return new PatientHistory(patient, entries);
     }

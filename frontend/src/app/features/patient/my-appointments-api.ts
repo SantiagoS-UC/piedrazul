@@ -14,17 +14,36 @@ export interface MyAppointment {
   professionalName: string;
   specialtyName: string;
   status: MyAppointmentStatus;
-  /** Si todavía se puede cancelar: mínimo dos días antes de la cita. */
+  /** Si todavía se puede cancelar, según el plazo que configuró el administrador. */
   cancellable: boolean;
   cancellationReason: string | null;
 }
 
-/** Mismas reglas que Appointment en el backend. */
+/** CR-01: motivos de la lista. Con OTHER el paciente escribe el motivo. */
+export type CancellationCategory = 'TRAVEL' | 'HEALTH' | 'WORK' | 'OTHER';
+
+export interface CancellationReasonOption {
+  code: CancellationCategory;
+  label: string;
+  requiresWrittenReason: boolean;
+}
+
+/** Plazo vigente y motivos, tal como los define el backend. */
+export interface CancellationOptions {
+  minHoursBefore: number;
+  reasons: CancellationReasonOption[];
+}
+
+/** Mismas reglas que Appointment en el backend para el motivo escrito. */
 export const CANCELLATION_RULES = {
-  minDaysBefore: 2,
   reasonMinLength: 10,
   reasonMaxLength: 500,
 };
+
+/** "1 hora", "48 horas". */
+export function hoursLabel(hours: number): string {
+  return hours === 1 ? '1 hora' : `${hours} horas`;
+}
 
 @Injectable({ providedIn: 'root' })
 export class MyAppointmentsApi {
@@ -35,8 +54,14 @@ export class MyAppointmentsApi {
     return this.http.get<MyAppointment[]>('/api/appointments/mine');
   }
 
-  cancel(appointmentId: string, reason: string): Observable<MyAppointment> {
-    return this.http.post<MyAppointment>(`/api/appointments/mine/${appointmentId}/cancel`, { reason });
+  /** Plazo de cancelación vigente y motivos de la lista. */
+  getCancellationOptions(): Observable<CancellationOptions> {
+    return this.http.get<CancellationOptions>('/api/appointments/mine/cancellation-options');
+  }
+
+  /** @param reason lo que escribió el paciente; solo se envía con el motivo OTHER */
+  cancel(appointmentId: string, category: CancellationCategory, reason: string | null): Observable<MyAppointment> {
+    return this.http.post<MyAppointment>(`/api/appointments/mine/${appointmentId}/cancel`, { category, reason });
   }
 }
 

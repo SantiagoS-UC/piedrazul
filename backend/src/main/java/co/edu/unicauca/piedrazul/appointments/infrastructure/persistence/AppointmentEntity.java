@@ -3,6 +3,7 @@ package co.edu.unicauca.piedrazul.appointments.infrastructure.persistence;
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentStatus;
 import co.edu.unicauca.piedrazul.appointments.domain.Cancellation;
+import co.edu.unicauca.piedrazul.appointments.domain.CancellationReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -43,6 +44,11 @@ class AppointmentEntity {
     @Column(name = "status", nullable = false)
     private AppointmentStatus status;
 
+    // Nula en las citas canceladas antes de CR-01: se leen como «Otro», con el texto que escribió el paciente.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_category")
+    private CancellationReason cancellationCategory;
+
     @Column(name = "cancellation_reason")
     private String cancellationReason;
 
@@ -64,6 +70,7 @@ class AppointmentEntity {
         entity.createdAt = appointment.createdAt();
         entity.status = appointment.status();
         appointment.cancellation().ifPresent(cancellation -> {
+            entity.cancellationCategory = cancellation.category();
             entity.cancellationReason = cancellation.reason();
             entity.cancelledAt = cancellation.cancelledAt();
         });
@@ -72,7 +79,8 @@ class AppointmentEntity {
 
     Appointment toDomain() {
         Cancellation cancellation = status == AppointmentStatus.CANCELLED
-                ? new Cancellation(cancellationReason, cancelledAt)
+                ? new Cancellation(cancellationCategory == null ? CancellationReason.OTHER : cancellationCategory,
+                        cancellationReason, cancelledAt)
                 : null;
         return Appointment.restore(id, patientId, professionalId, appointmentDate, startTime, durationMinutes,
                 createdAt, cancellation);

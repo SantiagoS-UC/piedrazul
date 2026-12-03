@@ -17,7 +17,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
+import co.edu.unicauca.piedrazul.appointments.domain.AppointmentLimitExceededException;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
+import co.edu.unicauca.piedrazul.appointments.domain.CancellationReason;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
 import co.edu.unicauca.piedrazul.appointments.domain.SlotTakenException;
 import co.edu.unicauca.piedrazul.configuration.SchedulingSettings;
@@ -27,6 +29,7 @@ import co.edu.unicauca.piedrazul.shared.domain.BusinessRuleViolationException;
 import co.edu.unicauca.piedrazul.shared.domain.ResourceNotFoundException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -150,7 +153,8 @@ class RescheduleAppointmentServiceTest {
     @Test
     @DisplayName("No reagenda una cita cancelada")
     void rejectsCancelledAppointment() {
-        Appointment cancelled = appointment.cancel("Tengo un viaje de trabajo", CREATED_AT, TODAY);
+        Appointment cancelled = appointment.cancel(CancellationReason.TRAVEL, null, LocalDateTime.now(CLOCK),
+                CLOCK.instant(), 48);
         when(appointmentRepository.findById(cancelled.id())).thenReturn(Optional.of(cancelled));
 
         assertThatThrownBy(() -> service.reschedule(laura(), command(NEXT_MONDAY, ELEVEN_AM)))
@@ -194,6 +198,20 @@ class RescheduleAppointmentServiceTest {
         assertThatThrownBy(() -> service.reschedule(laura(), command(NEXT_MONDAY, ELEVEN_AM)))
                 .isInstanceOf(PatientAlreadyBookedException.class)
                 .hasMessage("El paciente ya tiene una cita a esa hora. Elige otro horario.");
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("CR-05: no mueve la cita a un día en que el paciente ya tiene otra con el mismo profesional")
+    void rejectsSameDayWithSameProfessional() {
+        Appointment other = Appointment.book(UUID.randomUUID(), PATIENT_ID, LAURA.id(), NEXT_MONDAY,
+                LocalTime.of(8, 0), 30, CREATED_AT);
+        when(appointmentRepository.findScheduledByPatientFrom(PATIENT_ID, TODAY))
+                .thenReturn(List.of(appointment, other));
+
+        assertThatThrownBy(() -> service.reschedule(laura(), command(NEXT_MONDAY, ELEVEN_AM)))
+                .isInstanceOf(AppointmentLimitExceededException.class)
+                .hasMessage("El paciente ya tiene una cita con este profesional ese día. Elige otro día.");
         verify(appointmentRepository, never()).save(any());
     }
 

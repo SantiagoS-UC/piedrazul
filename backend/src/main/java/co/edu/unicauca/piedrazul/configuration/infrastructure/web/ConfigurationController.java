@@ -1,6 +1,7 @@
 package co.edu.unicauca.piedrazul.configuration.infrastructure.web;
 
 import co.edu.unicauca.piedrazul.configuration.application.AvailabilityService;
+import co.edu.unicauca.piedrazul.configuration.application.CancellationPolicyService;
 import co.edu.unicauca.piedrazul.configuration.application.SaveAvailabilityCommand;
 import co.edu.unicauca.piedrazul.configuration.application.SchedulingWindowService;
 import jakarta.validation.Valid;
@@ -21,11 +22,13 @@ public class ConfigurationController {
 
     private final SchedulingWindowService schedulingWindowService;
     private final AvailabilityService availabilityService;
+    private final CancellationPolicyService cancellationPolicyService;
 
     public ConfigurationController(SchedulingWindowService schedulingWindowService,
-            AvailabilityService availabilityService) {
+            AvailabilityService availabilityService, CancellationPolicyService cancellationPolicyService) {
         this.schedulingWindowService = schedulingWindowService;
         this.availabilityService = availabilityService;
+        this.cancellationPolicyService = cancellationPolicyService;
     }
 
     @GetMapping("/scheduling-window")
@@ -36,6 +39,17 @@ public class ConfigurationController {
     @PutMapping("/scheduling-window")
     public SchedulingWindowResponse updateSchedulingWindow(@Valid @RequestBody SchedulingWindowRequest request) {
         return SchedulingWindowResponse.from(schedulingWindowService.update(request.weeks()));
+    }
+
+    @GetMapping("/cancellation-policy")
+    public CancellationPolicyResponse cancellationPolicy() {
+        return CancellationPolicyResponse.from(cancellationPolicyService.current());
+    }
+
+    @PutMapping("/cancellation-policy")
+    public CancellationPolicyResponse updateCancellationPolicy(
+            @Valid @RequestBody CancellationPolicyRequest request) {
+        return CancellationPolicyResponse.from(cancellationPolicyService.update(request.hours()));
     }
 
     /**

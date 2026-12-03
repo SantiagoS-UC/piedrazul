@@ -20,6 +20,11 @@ public interface SchedulingSettings {
     LocalDate lastBookableDate(LocalDate today);
 
     /**
+     * CR-01: horas mínimas de anticipación con que un paciente puede cancelar una cita.
+     */
+    int minHoursBeforeCancelling();
+
+    /**
      * Vacío si el administrador aún no configuró la disponibilidad de ese profesional.
      */
     Optional<AvailabilitySummary> availabilityOf(UUID professionalId);

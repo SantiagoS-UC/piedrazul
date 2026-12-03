@@ -2,7 +2,9 @@ package co.edu.unicauca.piedrazul.appointments.application;
 
 import co.edu.unicauca.piedrazul.appointments.domain.Appointment;
 import co.edu.unicauca.piedrazul.appointments.domain.AppointmentRepository;
+import co.edu.unicauca.piedrazul.appointments.domain.AppointmentLimitExceededException;
 import co.edu.unicauca.piedrazul.appointments.domain.PatientAlreadyBookedException;
+import co.edu.unicauca.piedrazul.appointments.domain.PatientAppointmentLimit;
 import co.edu.unicauca.piedrazul.appointments.domain.ProfessionalSchedule;
 import co.edu.unicauca.piedrazul.appointments.domain.SlotTakenException;
 import co.edu.unicauca.piedrazul.professionals.ProfessionalSummary;
@@ -67,6 +69,15 @@ public class RescheduleAppointmentService {
         if (SlotRules.anyOverlaps(appointmentRepository.findByPatientAndDate(appointment.patientId(), date), date,
                 time, minutes, appointment.id())) {
             throw PatientAlreadyBookedException.forStaff();
+        }
+        // CR-05: al mover la cita, el paciente tampoco puede quedar con dos citas el mismo día con el
+        // mismo profesional. La cantidad de citas activas no cambia.
+        try {
+            PatientAppointmentLimit.checkReschedule(
+                    appointmentRepository.findScheduledByPatientFrom(appointment.patientId(), now.toLocalDate()),
+                    appointment, date);
+        } catch (AppointmentLimitExceededException ex) {
+            throw ex.forStaff();
         }
 
         Appointment rescheduled = appointment.rescheduleTo(date, time, minutes);

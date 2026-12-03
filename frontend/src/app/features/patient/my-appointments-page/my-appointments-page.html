@@ -1,7 +1,4 @@
-<app-page-header
-  heading="Mis citas"
-  description="Consulta tus citas y cancela las que no puedas atender, con mínimo dos días de anticipación."
-/>
+<app-page-header heading="Mis citas" [description]="headerDescription()" />
 
 @if (errorMessage()) {
   <app-alert type="error">{{ errorMessage() }}</app-alert>
@@ -24,8 +21,7 @@
           <p class="who">{{ appointment.professionalName }} · {{ appointment.specialtyName }}</p>
           @if (!appointment.cancellable) {
             <p class="hint">
-              Faltan menos de {{ rules.minDaysBefore }} días: ya no se puede cancelar en línea. Si no puedes asistir,
-              comunícate con la clínica.
+              {{ notCancellableHint() }} Si no puedes asistir, comunícate con la clínica.
             </p>
           }
         </div>
@@ -70,6 +66,7 @@
 
 <app-cancel-dialog
   [appointment]="cancelling()"
+  [options]="cancellationOptions()"
   (cancelled)="finishCancel($event)"
   (closed)="cancelling.set(null)"
 />

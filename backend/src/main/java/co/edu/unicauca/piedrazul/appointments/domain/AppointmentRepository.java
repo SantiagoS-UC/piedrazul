@@ -28,6 +28,11 @@ public interface AppointmentRepository {
     List<Appointment> findByPatientAndDate(UUID patientId, LocalDate date);
 
     /**
+     * Citas vigentes del paciente desde una fecha, incluida. Las usa el límite de citas por paciente.
+     */
+    List<Appointment> findScheduledByPatientFrom(UUID patientId, LocalDate from);
+
+    /**
      * Todas las citas del paciente, incluidas las canceladas, de la más reciente a la más antigua.
      */
     List<Appointment> findByPatient(UUID patientId);

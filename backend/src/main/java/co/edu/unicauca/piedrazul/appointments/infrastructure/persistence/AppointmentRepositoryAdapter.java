@@ -68,6 +68,16 @@ class AppointmentRepositoryAdapter implements AppointmentRepository {
     }
 
     @Override
+    public List<Appointment> findScheduledByPatientFrom(UUID patientId, LocalDate from) {
+        return jpaRepository
+                .findByPatientIdAndStatusAndAppointmentDateGreaterThanEqualOrderByAppointmentDateAscStartTimeAsc(
+                        patientId, AppointmentStatus.SCHEDULED, from)
+                .stream()
+                .map(AppointmentEntity::toDomain)
+                .toList();
+    }
+
+    @Override
     public List<Appointment> findByPatientAndDate(UUID patientId, LocalDate date) {
         return jpaRepository
                 .findByPatientIdAndAppointmentDateAndStatusOrderByStartTime(patientId, date,
